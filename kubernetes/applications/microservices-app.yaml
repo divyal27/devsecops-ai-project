@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: microservices
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-repo/devsecops-ai-project.git # Replace with your Git repository URL
+    targetRevision: HEAD
+    path: kubernetes/helm-charts/microservices-chart
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devsecops-ai-project
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

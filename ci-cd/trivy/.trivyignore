@@ -1,0 +1,4 @@
+# Add paths to ignore for Trivy scans
+# For example:
+# **/testdata/*
+# **/vendor/*

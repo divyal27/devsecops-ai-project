@@ -1,0 +1,76 @@
+pipeline {
+    agent any
+
+    environment {
+        DOCKER_HUB_CREDENTIALS = credentials('dockerhub-creds')
+        SONAR_HOST_URL = 'http://sonarqube-service:9000'
+        SONAR_TOKEN = credentials('sonarqube-token')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main', url: 'https://github.com/your-repo/devsecops-ai-project.git'
+            }
+        }
+        stage('Build Microservices') {
+            steps {
+                script {
+                    def services = ['frontend-web', 'auth-service', 'product-service', 'cart-service', 'checkout-service', 'payment-service', 'shipping-service', 'recommendation-engine', 'ai-shopping-assistant']
+                    for (int i = 0; i < services.size(); i++) {
+                        def service = services[i]
+                        dir("microservices/${service}") {
+                            sh "docker build -t ${env.DOCKER_HUB_USERNAME}/${service}:${env.BUILD_ID} ."
+                            withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', passwordVariable: 'DOCKER_PASSWORD', usernameVariable: 'DOCKER_USERNAME')]) {
+                                sh "echo \"$DOCKER_PASSWORD\" | docker login -u \"$DOCKER_USERNAME\" --password-stdin"
+                                sh "docker push ${env.DOCKER_HUB_USERNAME}/${service}:${env.BUILD_ID}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        stage('SonarQube Analysis') {
+            steps {
+                script {
+                    def services = ['frontend-web', 'auth-service', 'product-service', 'cart-service', 'checkout-service', 'payment-service', 'shipping-service', 'recommendation-engine', 'ai-shopping-assistant']
+                    for (int i = 0; i < services.size(); i++) {
+                        def service = services[i]
+                        dir("microservices/${service}") {
+                            withSonarQubeEnv(credentialsId: 'sonarqube-token', installationName: 'SonarQube') {
+                                sh "/opt/sonar-scanner/bin/sonar-scanner -Dsonar.projectKey=${service} -Dsonar.sources=. -Dsonar.host.url=${SONAR_HOST_URL} -Dsonar.login=${SONAR_TOKEN}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        stage('Trivy Scan') {
+            steps {
+                script {
+                    def services = ['frontend-web', 'auth-service', 'product-service', 'cart-service', 'checkout-service', 'payment-service', 'shipping-service', 'recommendation-engine', 'ai-shopping-assistant']
+                    for (int i = 0; i < services.size(); i++) {
+                        def service = services[i]
+                        sh "trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 ${env.DOCKER_HUB_USERNAME}/${service}:${env.BUILD_ID}"
+                    }
+                }
+            }
+        }
+        stage('OPA Policy Enforcement') {
+            steps {
+                sh 'opa test ci-cd/opa/policy.rego'
+                sh 'conftest test kubernetes/helm-charts/microservices-chart/templates/deployment.yaml --policy ci-cd/opa/policy.rego'
+            }
+        }
+        stage('Deploy to GKE with ArgoCD') {
+            steps {
+                echo 'Deployment will be handled by ArgoCD. Ensure ArgoCD is configured to sync from your Git repository.'
+            }
+        }
+        stage('Monitor with Prometheus & Grafana') {
+            steps {
+                echo 'Monitoring dashboards are available in Grafana.'
+            }
+        }
+    }
+}
